@@ -1,12 +1,12 @@
 %TF.GenerationSoftware,KiCad,Pcbnew,10.0.8*%
-%TF.CreationDate,2026-12-02T12:33:47+02:00*%
+%TF.CreationDate,2026-12-02T13:53:55+02:00*%
 %TF.ProjectId,p1lora-receiver,70316c6f-7261-42d7-9265-636569766572,rev?*%
 %TF.SameCoordinates,Original*%
 %TF.FileFunction,Paste,Top*%
 %TF.FilePolarity,Positive*%
 %FSLAX46Y46*%
 G04 Gerber Fmt 4.6, Leading zero omitted, Abs format (unit mm)*
-G04 Created by KiCad (PCBNEW 10.0.8) date 2026-12-02 12:33:47*
+G04 Created by KiCad (PCBNEW 10.0.8) date 2026-12-02 13:53:55*
 %MOMM*%
 %LPD*%
 G01*
@@ -32,12 +32,12 @@ G04 Aperture macros list end*
 %ADD10RoundRect,0.250000X-0.250000X-0.475000X0.250000X-0.475000X0.250000X0.475000X-0.250000X0.475000X0*%
 G04 APERTURE END LIST*
 D10*
-%TO.C,C4*%
-X61050000Y-30000000D03*
-X62950000Y-30000000D03*
-%TD*%
 %TO.C,C3*%
 X54050000Y-8000000D03*
 X55950000Y-8000000D03*
+%TD*%
+%TO.C,C4*%
+X59050000Y-46500000D03*
+X60950000Y-46500000D03*
 %TD*%
 M02*
