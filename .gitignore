@@ -90,3 +90,7 @@ scans/
 
 # Python bytecode
 __pycache__/
+
+# Local editor and environment files
+.env
+.vscode/
