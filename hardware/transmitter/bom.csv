@@ -1,0 +1,8 @@
+Designator,Qty,Value,Footprint,Description,Manufacturer part number,Supplier part number
+C1,1,220uF 16V,CP_Radial_D8.0mm_P3.50mm,"electrolytic, radial, low ESR preferred; LoRa module 5V supply decoupling",,
+C2,1,100uF 16V,CP_Radial_D6.3mm_P2.50mm,"electrolytic, radial, low ESR preferred; P1 +5V supply decoupling",,
+"C3, C4",2,100nF,C_0805_2012Metric,100nF 50V X7R 0805 decoupling,,
+"J1, J2",2,1x19 socket,PinSocket_1x19_P2.54mm_Vertical,"2.54 mm female socket, 1x19 (one row of an ESP32 DevKit, 38-pin)",,
+J3,1,1x07 socket,PinSocket_1x07_P2.54mm_Vertical,"2.54 mm female socket, 1x7 (DX-LR22 module)",,
+J4,1,RJ12 6P6C jack,RJ12_Amphenol_54601-x06_Horizontal,"RJ12 (6P6C) PCB jack, right-angle, for the meter P1 port",,
+"R1, R2",2,1k,R_0805_2012Metric,1k 0805 resistor,,
