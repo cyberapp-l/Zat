@@ -81,3 +81,12 @@ docs/*
 
 # Local security scan output
 scans/
+
+# KiCad local state and lock files
+*.kicad_prl
+*.kicad_pro-bak
+~*.lck
+*-backups/
+
+# Python bytecode
+__pycache__/
