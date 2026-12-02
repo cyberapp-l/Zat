@@ -39,14 +39,19 @@ ESP_ROW_A = ["3V3", "EN", "VP", "VN", "IO34", "IO35", "IO32", "IO33", "IO25", "I
              "IO27", "IO14", "IO12", "GND", "IO13", "SD2", "SD3", "CMD", "VIN"]
 ESP_ROW_B = ["GND", "IO23", "IO22", "TX0", "RX0", "IO21", "GND", "IO19", "IO18", "IO5",
              "IO17", "IO16", "IO4", "IO0", "IO2", "IO15", "SD1", "SD0", "CLK"]
-ESP_ROW_Y = (12.0, 37.4)        # 25.4 mm between the two socket rows
+ESP_ROW_GAP = 22.86              # 0.9 in: header row spacing of the generic 38-pin ESP32 DevKit
+                                 # (Espressif's official DevKitC uses 25.4 mm)
+ESP_ROW_Y = (12.0, 12.0 + ESP_ROW_GAP)
 ESP_X0 = 5.0                    # x of pin 1 in both rows
 # No copper between the rows at the antenna end of the DevKit (antenna overhang).
-ANTENNA_KEEPOUT = (0.0, 13.5, 27.0, 35.9)   # x0, y0, x1, y1 in mm
+ANTENNA_KEEPOUT = (0.0, ESP_ROW_Y[0] + 1.5, 27.0, ESP_ROW_Y[1] - 1.5)   # x0, y0, x1, y1 in mm
 
 # DX-LR22-900T22D socket, pin 1..7 (order from the README wiring table: VERIFY on module).
-LR22_PINS = ["TXD", "RXD", "AUX", "M0", "M1", "VCC", "GND"]
-LR22_X, LR22_Y = 66.0, 12.0
+# Pin order from the module silkscreen (LR02-433T22D photo): M0 M1 RXD TXD AUX VCC GND.
+LR22_PINS = ["M0", "M1", "RXD", "TXD", "AUX", "VCC", "GND"]
+# LR22 socket lies horizontally. The module hangs off it toward the bottom edge (36 mm long),
+# with its SMA antenna out through the bottom wall of the case.
+LR22_X, LR22_Y = 55.0, 40.0
 
 
 def esp_a(name):
@@ -81,7 +86,7 @@ def esp_and_lr22_parts():
         part("J2", SOCKET_LIB, "PinSocket_1x19_P2.54mm_Vertical", "1x19 socket",
              ESP_SOCKET_DESC, (ESP_X0, ESP_ROW_Y[1]), rot=90, anchor="pad1"),
         part("J3", SOCKET_LIB, "PinSocket_1x07_P2.54mm_Vertical", "1x07 socket",
-             LR22_SOCKET_DESC, (LR22_X, LR22_Y), anchor="pad1"),
+             LR22_SOCKET_DESC, (LR22_X, LR22_Y), rot=90, anchor="pad1"),
     ]
 
 
@@ -103,10 +108,10 @@ def transmitter_spec():
         part("C1", "Capacitor_THT", "CP_Radial_D8.0mm_P3.50mm", "220uF 16V",
              "electrolytic, radial, low ESR preferred; LoRa module 5V supply decoupling", (76.0, 8.0), anchor="pad1"),
         part("C2", "Capacitor_THT", "CP_Radial_D6.3mm_P2.50mm", "100uF 16V",
-             "electrolytic, radial, low ESR preferred; P1 +5V supply decoupling", (74.0, 41.0), anchor="pad1"),
+             "electrolytic, radial, low ESR preferred; P1 +5V supply decoupling", (76.0, 46.0), anchor="pad1"),
         decoupling("C3", (55.0, 8.0)),
-        decoupling("C4", (71.0, 30.0)),
-        part("R1", "Resistor_SMD", "R_0805_2012Metric", "1k", R_0805, (84.0, 40.0)),
+        decoupling("C4", (60.0, 46.5)),
+        part("R1", "Resistor_SMD", "R_0805_2012Metric", "1k", R_0805, (89.0, 38.0)),
         part("R2", "Resistor_SMD", "R_0805_2012Metric", "1k", R_0805, (84.0, 44.0)),
     ] + mount_holes(w, h)
     nets = {
@@ -128,16 +133,13 @@ def transmitter_spec():
 def receiver_spec():
     w, h = 80.0, 50.0
     parts = esp_and_lr22_parts() + [
-        part("J5", "TerminalBlock_Phoenix", "TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal",
-             "2-pin 5.0mm terminal", "2-pin screw terminal, external 5V supply (+5V, GND)", (60.0, 41.0),
-             anchor="pad1"),
         decoupling("C3", (55.0, 8.0)),
-        decoupling("C4", (62.0, 30.0)),
+        decoupling("C4", (60.0, 46.5)),
     ] + mount_holes(w, h)
     nets = {
-        "+5V": [("J1", ESP_ROW_A.index("VIN") + 1), lr22("VCC"), ("J5", 1), ("C3", 1), ("C4", 1)],
+        "+5V": [("J1", ESP_ROW_A.index("VIN") + 1), lr22("VCC"), ("C3", 1), ("C4", 1)],
         "GND": [("J1", ESP_ROW_A.index("GND") + 1), ("J2", 1), ("J2", 7), lr22("GND"),
-                ("J5", 2), ("C3", 2), ("C4", 2)],
+                ("C3", 2), ("C4", 2)],
         "LR_TXD": [lr22("TXD"), esp_a("IO26")],
         "LR_RXD": [lr22("RXD"), esp_a("IO27")],
         "LR_AUX": [lr22("AUX"), esp_a("IO25")],
@@ -548,7 +550,8 @@ def build(spec, out_dir):
 
     # Routing order matters on a single copper layer: the crowded LR22 nets go first.
     # (net, width, may use B.Cu). B.Cu is otherwise the GND pour, so only +5V may cross it.
-    routes = [("LR_RXD", SIG_WIDTH, False), ("LR_TXD", SIG_WIDTH, False),
+    routes = [("P1_DR", SIG_WIDTH, False), ("P1_DATA", SIG_WIDTH, False),
+              ("LR_RXD", SIG_WIDTH, False), ("LR_TXD", SIG_WIDTH, False),
               ("LR_AUX", SIG_WIDTH, False), ("+5V", PWR_WIDTH, True),
               ("+3V3", SIG_WIDTH, False), ("P1_DATA", SIG_WIDTH, False),
               ("P1_DR", SIG_WIDTH, False)]
