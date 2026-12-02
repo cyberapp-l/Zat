@@ -1,0 +1,5 @@
+Designator,Qty,Value,Footprint,Description,Manufacturer part number,Supplier part number
+"C3, C4",2,100nF,C_0805_2012Metric,100nF 50V X7R 0805 decoupling,,
+"J1, J2",2,1x19 socket,PinSocket_1x19_P2.54mm_Vertical,"2.54 mm female socket, 1x19 (one row of an ESP32 DevKit, 38-pin)",,
+J3,1,1x07 socket,PinSocket_1x07_P2.54mm_Vertical,"2.54 mm female socket, 1x7 (DX-LR22 module)",,
+J5,1,2-pin 5.0mm terminal,"TerminalBlock_Phoenix_MKDS-1,5-2_1x02_P5.00mm_Horizontal","2-pin screw terminal, external 5V supply (+5V, GND)",,
