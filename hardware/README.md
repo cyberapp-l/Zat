@@ -41,7 +41,7 @@ The LR22 and ESP32 wiring follows the README's [Wiring](../README.md#wiring) tab
 | LR_AUX | GPIO25 | `J1` 9 |
 | P1_DATA *(transmitter only)* | GPIO16 | `J2` 12 |
 
-**LR22 socket (`J3`, pins 1–7):** TXD (1), RXD (2), AUX (3), M0 (4), M1 (5), VCC (6), GND (7).
+**LR22 socket (`J3`, pins 1–7, along x):** M0 (1), M1 (2), RXD (3), TXD (4), AUX (5), VCC (6), GND (7). This follows the silkscreen order on the module photo. The module lies flat on the socket with its body toward the bottom wall, so the SMA antenna exits through the bottom wall.
 M0 and M1 are not connected, as the README requires.
 
 **RJ12 P1 jack (`J4`, transmitter only):** pin 1 +5V, pin 2 Data Request (through `R1` 1 kΩ to
@@ -58,7 +58,7 @@ The board was designed from the README and firmware, not from measured parts. Th
 from datasheets I did not have, so verify them first:
 
 1. **ESP32 DevKit pinout and spacing.** The sockets assume the common 38-pin DevKit V1 layout
-   (VIN, GPIO25/26/27 consecutive in the left row, GPIO16 in the right row) with 25.4 mm between
+   (VIN, GPIO25/26/27 consecutive in the left row, GPIO16 in the right row) with 22.86 mm (0.9") between
    the two rows. Other vendors' DevKits differ. Compare the silkscreen of your board with the
    `ESP_ROW_A` / `ESP_ROW_B` lists in `tools/generate_pcb.py`, then regenerate or adjust.
 2. **DX-LR22 pin order and count.** The LR22 socket is 1×7 in the order listed above. Check it
