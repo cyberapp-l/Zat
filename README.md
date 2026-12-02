@@ -242,6 +242,9 @@ imported; enter those values in this page.
   the age of the last packet. RSSI is shown as `—` until a packet with an RSSI reading arrives.
 - **Connection recovery** sets separate Wi-Fi and MQTT outage timers. Each defaults to 5 minutes;
   use 0 to disable it or choose 1–120 minutes. The MQTT timer counts only while Wi-Fi is up.
+  The MQTT sensor grace period defaults to 120 seconds and accepts 10–600 seconds. Home Assistant
+  keeps the last sensor values during a brief broker gap and marks them unavailable only after
+  this period without a new value.
   Reboot countdowns pause during first-time setup and while a device is connected to the setup AP.
 - **Device configuration** edits Wi-Fi, MQTT host/port/credentials, OTA hostname/password, and the
   management password. Only changed fields are saved. Password fields are blank and preserve
@@ -376,8 +379,9 @@ status packets while the meter is silent.
 ### Topics
 
 With the defaults (`NETWORK_ID 0xA101`) the base topic is `p1lora/a101`, and the MQTT client
-ID and discovery node ID are `p1lora_a101`. All states are published **retained**, so Home
-Assistant gets the last values after a restart.
+ID and discovery node ID are `p1lora_a101`. Discovery and availability messages are retained.
+Home Assistant restores sensor values; live sensor state messages are not retained and expire
+after the configured MQTT sensor grace period.
 
 | Topic | Payload | Meaning |
 |-------|---------|---------|
@@ -407,6 +411,7 @@ to `homeassistant/status` and publishes discovery again when Home Assistant repo
 | `current_l1`, `current_l2`, `current_l3` | Current L1–L3 | A | current | measurement |
 | `tariff` | Active Tariff | — | — | — |
 | `rssi` | LoRa RSSI *(diagnostic)* | dBm | signal_strength | measurement |
+| `wifi_rssi` | Wi-Fi RSSI *(diagnostic)* | dBm | signal_strength | measurement |
 | `p1_crc_errors` | P1 CRC errors *(diagnostic)* | — | — | total_increasing |
 | `link` | LoRa link *(diagnostic, binary sensor)* | — | connectivity | — |
 | `wifi_link` | Wi-Fi link *(diagnostic, binary sensor)* | — | connectivity | — |
