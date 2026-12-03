@@ -101,7 +101,10 @@ flowchart LR
 
 The transmitter is meant to be powered from the meter's P1 port (see the comment at the top of
 `P1LoRaTransmitter.ino`). Check that your meter's P1 port can supply the ESP32 plus the LR22
-at your transmit power. The receiver needs a 2.4 GHz WiFi network.
+at your transmit power. The receiver needs a 2.4 GHz WiFi network, **or** a wired LAN connection
+if you build it on a **WT32-ETH01** board (ESP32 + LAN8720 Ethernet PHY) — see
+[Wired Ethernet](#wired-ethernet-receiver-wt32-eth01). Only the receiver can use Ethernet; the
+transmitter stays WiFi/LoRa only.
 
 **Meter compatibility.** The parser reads these OBIS codes:
 
@@ -130,6 +133,10 @@ Both boards wire the LR22 the same way:
 | M0, M1 | not connected | `AT+SWITCH0` makes them module outputs |
 | VCC | ESP32 VIN (5V) | The module board is marked 3.3–5.5 V. |
 | GND | ESP32 GND | |
+
+> **WT32-ETH01 receiver:** the Ethernet PHY occupies GPIO 25/26/27 (the LR22 pins above),
+> so the Ethernet build moves the LR22 to **RX = GPIO4, TX = GPIO17, AUX = GPIO35**. Wire the
+> LR22 to those pins on a WT32-ETH01. See [Wired Ethernet](#wired-ethernet-receiver-wt32-eth01).
 
 The transmitter also connects to the meter's P1 port with an RJ12 (6P6C) cable. In this build
 the ESP32 sits on a screw-terminal breakout board, and the LR22 power wires share the VIN and
@@ -200,6 +207,9 @@ arduino-cli lib install PubSubClient
 arduino-cli compile --fqbn esp32:esp32:esp32 P1LoRaReceiver
 arduino-cli upload  --fqbn esp32:esp32:esp32 -p /dev/ttyUSB0 P1LoRaReceiver
 ```
+
+To build the receiver for a **WT32-ETH01** board and connect over wired LAN instead of WiFi, see
+[Wired Ethernet](#wired-ethernet-receiver-wt32-eth01).
 
 The receiver supports Arduino OTA over Wi-Fi. Set an OTA hostname and a 12–64 character OTA
 password in onboarding or the management page before using Arduino OTA. The management page
@@ -337,6 +347,59 @@ sub-packets, so one reading is one LoRa packet), `CRC1`, `IQ1`. `DRSSI` is `1` o
 | `PIN_P1_RX` | `16` | P1 Data input (transmitter) |
 | `P1_BAUD` | `115200` | P1 UART speed (8N1, inverted) |
 | `LOG_BAUD` | `115200` | USB serial log speed |
+
+On the receiver, `PIN_LR22_RX` / `PIN_LR22_TX` / `PIN_LR22_AUX` change automatically when the
+wired-Ethernet build is enabled (see below).
+
+### Wired Ethernet (receiver, WT32-ETH01)
+
+By default the receiver connects over WiFi. To run it on a **WT32-ETH01** board and connect over
+a wired LAN instead, enable one switch in `P1LoRaReceiver/config.h`:
+
+```c
+#define USE_ETHERNET
+```
+
+(or pass it at build time with `--build-property "build.extra_flags=-DUSE_ETHERNET"`). This is a
+**receiver-only** option; the transmitter is unaffected.
+
+What the Ethernet build changes:
+
+- **Uplink:** the meter data path and MQTT run over the LAN8720 Ethernet PHY (DHCP). The WiFi
+  radio is kept only for the on-demand **setup access point** (first-time onboarding and recovery),
+  so onboarding works exactly as on the WiFi build — no serial console needed.
+- **LR22 pins move.** The Ethernet PHY uses the ESP32 RMII pins GPIO 25/26/27, which are the LR22
+  pins in the WiFi build, so the LR22 is relocated to free WT32-ETH01 header pins:
+
+  | LR22 pin | WiFi build | Ethernet build (WT32-ETH01) | `config.h` |
+  |----------|-----------|------------------------------|------------|
+  | TXD → ESP32 RX | GPIO26 | **GPIO4** | `PIN_LR22_RX` |
+  | RXD ← ESP32 TX | GPIO27 | **GPIO17** | `PIN_LR22_TX` |
+  | AUX | GPIO25 | **GPIO35** (input-only) | `PIN_LR22_AUX` |
+
+- **Entities:** the `Wi-Fi link` diagnostic becomes `Ethernet link`, and the `Wi-Fi RSSI` sensor is
+  dropped (no RSSI on a wired link). The management page and the outage-reboot timer are relabelled
+  accordingly.
+
+WT32-ETH01 PHY settings (fixed in `config.h`, the de-facto WT32-ETH01 values): LAN8720, PHY
+address `1`, MDC `GPIO23`, MDIO `GPIO18`, PHY power `GPIO16`, external 50 MHz clock on `GPIO0`
+(`ETH_CLOCK_GPIO0_IN`).
+
+Build and flash it like the WiFi receiver, but select the WT32-ETH01 as the board. It is an
+ESP32-WROOM module, so the generic `esp32:esp32:esp32` FQBN works (or `esp32:esp32:wt32-eth01` if
+your core lists it):
+
+```bash
+arduino-cli lib install PubSubClient
+arduino-cli compile --fqbn esp32:esp32:esp32 --build-property "build.extra_flags=-DUSE_ETHERNET" P1LoRaReceiver
+arduino-cli upload  --fqbn esp32:esp32:esp32 -p /dev/ttyUSB0 P1LoRaReceiver
+```
+
+First boot: plug in the LAN cable, then connect to the `Zat-RX-<network ID>` setup AP (password
+`Zat-Setup-2026!`) and set the MQTT broker and a management password — no WiFi network name is
+asked for. The receiver picks up a DHCP lease over Ethernet; the setup AP closes automatically a
+minute after Ethernet is up. If the cable is unplugged for 30 seconds the setup AP reopens, and
+holding **BOOT** for 2 seconds opens it manually.
 
 ### Timing (`config.h`)
 

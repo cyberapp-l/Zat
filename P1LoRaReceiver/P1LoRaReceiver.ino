@@ -23,6 +23,10 @@
 #include "p1_packet.h"
 #include "receiver_logic.h"
 
+#if defined(USE_ETHERNET)
+#include <ETH.h>
+#endif
+
 // ---------------------------------------------------------------------------
 // Entities
 // ---------------------------------------------------------------------------
@@ -59,7 +63,9 @@ static const Entity ENTITIES[] = {
     {"current_l3", "Current L3", F_CURRENT_L3, "A", "current", "measurement", 1, false},
     {"tariff", "Active Tariff", F_TARIFF, nullptr, nullptr, nullptr, 0, false},
     {"rssi", "LoRa RSSI", -1, "dBm", "signal_strength", "measurement", 0, true},
+#if !defined(USE_ETHERNET)
     {"wifi_rssi", "Wi-Fi RSSI", -1, "dBm", "signal_strength", "measurement", 0, true},
+#endif
     {"p1_crc_errors", "P1 CRC errors", -1, nullptr, nullptr, "total_increasing", 0, true},
     {"uptime", "Uptime", -1, "s", "duration", "measurement", 0, true},
 };
@@ -118,6 +124,53 @@ static uint32_t lostPackets = 0;
 static int32_t lastSeq = -1;
 
 // ---------------------------------------------------------------------------
+// Network uplink abstraction
+// ---------------------------------------------------------------------------
+// The uplink is Wi-Fi by default, or a wired LAN8720 PHY when USE_ETHERNET is set
+// (e.g. WT32-ETH01). MQTT runs over the shared lwIP stack, so PubSubClient/
+// WiFiClient need no change; only the "is the link up / what is my IP" calls and a
+// few diagnostics differ. The Wi-Fi radio is still used for the setup access point.
+#if defined(USE_ETHERNET)
+#define UPLINK_LABEL "Ethernet"
+static volatile bool ethHasIp = false;
+
+static void onNetworkEvent(arduino_event_id_t event) {
+  switch (event) {
+    case ARDUINO_EVENT_ETH_START:
+      ETH.setHostname(otaHostname.c_str());
+      break;
+    case ARDUINO_EVENT_ETH_CONNECTED:
+      Serial.println(F("Ethernet link up"));
+      break;
+    case ARDUINO_EVENT_ETH_GOT_IP:  // IPv4 DHCP lease (what MQTT uses)
+      ethHasIp = true;
+      Serial.print(F("Ethernet IP "));
+      Serial.println(ETH.localIP());
+      break;
+    case ARDUINO_EVENT_ETH_LOST_IP:
+      ethHasIp = false;
+      break;
+    case ARDUINO_EVENT_ETH_DISCONNECTED:
+      ethHasIp = false;
+      Serial.println(F("Ethernet link down"));
+      break;
+    case ARDUINO_EVENT_ETH_STOP:
+      ethHasIp = false;
+      break;
+    default:
+      break;
+  }
+}
+
+static inline bool uplinkConnected() { return ethHasIp; }
+static inline IPAddress uplinkIP() { return ETH.localIP(); }
+#else
+#define UPLINK_LABEL "Wi-Fi"
+static inline bool uplinkConnected() { return WiFi.status() == WL_CONNECTED; }
+static inline IPAddress uplinkIP() { return WiFi.localIP(); }
+#endif
+
+// ---------------------------------------------------------------------------
 // MQTT helpers
 // ---------------------------------------------------------------------------
 static void topic(char *out, size_t size, const char *suffix) {
@@ -160,10 +213,14 @@ static void publishUptime() {
 }
 
 static void publishWifiRssi() {
+#if defined(USE_ETHERNET)
+  // Wired uplink: there is no RSSI to report.
+#else
   if (WiFi.status() != WL_CONNECTED) return;
   char value[16];
   snprintf(value, sizeof(value), "%d", WiFi.RSSI());
   publishSensorState("wifi_rssi", value);
+#endif
 }
 
 // value / 10^decimals as text, without float rounding ("12345.678")
@@ -229,7 +286,7 @@ static void publishDiscovery() {
   topic(stateTopic, sizeof(stateTopic), "wifi");
   snprintf(cfgTopic, sizeof(cfgTopic), HA_DISCOVERY_PREFIX "/binary_sensor/%s/wifi_link/config", nodeId);
   snprintf(payload, sizeof(payload),
-           "{\"name\":\"Wi-Fi link\",\"uniq_id\":\"%s_wifi_link\",\"stat_t\":\"%s\","
+           "{\"name\":\"" UPLINK_LABEL " link\",\"uniq_id\":\"%s_wifi_link\",\"stat_t\":\"%s\","
            "\"dev_cla\":\"connectivity\",\"ent_cat\":\"diagnostic\",\"pl_on\":\"online\","
            "\"pl_off\":\"offline\",\"expire_after\":%u,%s}",
            nodeId, stateTopic, mqttSensorGraceSeconds, deviceJson);
@@ -260,11 +317,18 @@ static void onMqttMessage(char *t, byte *payload, unsigned int length) {
   }
 }
 
-static void logWifiDiagnostics() {
+static void logNetworkDiagnostics() {
+#if defined(USE_ETHERNET)
+  const String ip = ETH.localIP().toString();
+  const String gateway = ETH.gatewayIP().toString();
+  Serial.printf("Ethernet link=%d IP=%s gateway=%s\n", (int)ETH.linkUp(), ip.c_str(),
+                gateway.c_str());
+#else
   const String ip = WiFi.localIP().toString();
   const String gateway = WiFi.gatewayIP().toString();
   Serial.printf("WiFi status=%d RSSI=%d dBm IP=%s gateway=%s\n", (int)WiFi.status(),
                 WiFi.RSSI(), ip.c_str(), gateway.c_str());
+#endif
 }
 
 static bool isPortalClient() {
@@ -317,9 +381,14 @@ static void appendHtmlEscaped(String &html, const String &value) {
 static void appendConfigurationForm(String &html, bool onboarding) {
   html += F("<form method='post' action='/config'><input type='hidden' name='csrf' value='");
   html += csrfToken;
-  html += F("'><h3>Wi-Fi</h3><label class='field'>Network name<input name='ssid' maxlength='32' value='");
+  html += F("'>");
+#if defined(USE_ETHERNET)
+  html += F("<h3>Network</h3><p class='hint'>This receiver connects over wired Ethernet (DHCP). Plug in the LAN cable; no Wi-Fi network name or password is needed.</p>");
+#else
+  html += F("<h3>Wi-Fi</h3><label class='field'>Network name<input name='ssid' maxlength='32' value='");
   appendHtmlEscaped(html, wifiSsid);
   html += F("'><small>Leave blank to disable Wi-Fi. Changing networks keeps the saved password.</small></label><label class='field'>Wi-Fi password<input type='password' name='wifiPassword' maxlength='64' autocomplete='new-password'><small>Leave blank to keep it; use the checkbox to clear it.</small></label><label class='field check'><input type='checkbox' name='clearWifiPassword' value='1'>Clear saved Wi-Fi password</label>");
+#endif
   html += F("<h3>MQTT broker</h3><label class='field'>Host or IP<input name='mqttHost' maxlength='253' value='");
   appendHtmlEscaped(html, mqttHost);
   html += F("'><small>Leave blank to disable MQTT.</small></label><label class='field'>Port<input type='number' name='mqttPort' min='1' max='65535' value='");
@@ -475,23 +544,28 @@ static void managementPage() {
   }
   if (!requireAdmin()) return;
   keepCsrfToken(csrfToken, makeCsrfToken());
-  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+  const bool uplinkUp = uplinkConnected();
   String html = F("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Zat receiver</title>");
   appendManagementStyles(html);
-  html += F("<body><main><header><p class='eyebrow'>ZAT / RECEIVER</p><h1>Receiver status</h1><p class='intro'>Connection health, LoRa activity, and recovery settings.</p></header><section class='card'><h2>Connections</h2><div class='grid'><div class='metric'><span class='metric-label'>Wi-Fi</span><strong class='metric-value'>");
-  html += wifiConnected ? F("Connected") : F("Disconnected");
+  html += F("<body><main><header><p class='eyebrow'>ZAT / RECEIVER</p><h1>Receiver status</h1><p class='intro'>Connection health, LoRa activity, and recovery settings.</p></header><section class='card'><h2>Connections</h2><div class='grid'><div class='metric'><span class='metric-label'>" UPLINK_LABEL "</span><strong class='metric-value'>");
+  html += uplinkUp ? F("Connected") : F("Disconnected");
   html += F("</strong></div><div class='metric'><span class='metric-label'>MQTT</span><strong class='metric-value'>");
   if (mqttHost.length() == 0) html += F("Not configured");
   else html += mqtt.connected() ? F("Connected") : F("Disconnected");
+#if defined(USE_ETHERNET)
+  html += F("</strong></div><div class='metric'><span class='metric-label'>Link</span><strong class='metric-value'>");
+  html += ETH.linkUp() ? F("Up") : F("Down");
+#else
   html += F("</strong></div><div class='metric'><span class='metric-label'>Wi-Fi signal</span><strong class='metric-value'>");
-  if (wifiConnected) {
+  if (uplinkUp) {
     html += String(WiFi.RSSI());
     html += F(" dBm");
   } else {
     html += F("—");
   }
+#endif
   html += F("</strong></div><div class='metric'><span class='metric-label'>Network IP</span><strong class='metric-value'>");
-  html += wifiConnected ? WiFi.localIP().toString() : String(F("Not connected"));
+  html += uplinkUp ? uplinkIP().toString() : String(F("Not connected"));
   char uptimeText[32];
   formatUptime(uptimeText, sizeof(uptimeText), esp_timer_get_time() / 1000000ULL);
   html += F("</strong></div></div><p class='hint'>Uptime: ");
@@ -516,9 +590,9 @@ static void managementPage() {
   }
   html += F("</p></section><section class='card'><h2>Device configuration</h2><p class='hint'>Only changed fields are saved. Passwords are never shown. Form submissions use HTTP without TLS; use only on a trusted network. Saving changes restarts the receiver.</p>");
   appendConfigurationForm(html, false);
-  html += F("</section><section class='card'><h2>Connection recovery</h2><p class='hint'>Restart the receiver after a sustained Wi-Fi or configured MQTT outage. Set a timer to 0 to disable it.</p><form method='post' action='/settings'><input type='hidden' name='csrf' value='");
+  html += F("</section><section class='card'><h2>Connection recovery</h2><p class='hint'>Restart the receiver after a sustained " UPLINK_LABEL " or configured MQTT outage. Set a timer to 0 to disable it.</p><form method='post' action='/settings'><input type='hidden' name='csrf' value='");
   html += csrfToken;
-  html += F("'><label class='field'>Wi-Fi outage<input type='number' name='wifi' min='0' max='120' value='");
+  html += F("'><label class='field'>" UPLINK_LABEL " outage<input type='number' name='wifi' min='0' max='120' value='");
   html += String(wifiRebootMinutes);
   html += F("'><small>Minutes before restart; 0 disables this timer.</small></label><label class='field'>MQTT outage<input type='number' name='mqtt' min='0' max='120' value='");
   html += String(mqttRebootMinutes);
@@ -601,13 +675,17 @@ static void serviceManagement() {
   if (!managementStarted) startManagement();
   if (portalActive) captiveDns.processNextRequest();
   management.handleClient();
-  if (portalActive && adminPassword.length() >= 12 && WiFi.status() == WL_CONNECTED) {
+  if (portalActive && adminPassword.length() >= 12 && uplinkConnected()) {
     if (WiFi.softAPgetStationNum() == 0) {
       if (portalIdleSinceMs == 0) portalIdleSinceMs = millis();
       if (millis() - portalIdleSinceMs >= 60000) {
         captiveDns.stop();
         WiFi.softAPdisconnect(true);
+#if defined(USE_ETHERNET)
+        WiFi.mode(WIFI_OFF);  // uplink is Ethernet; drop the setup AP entirely
+#else
         WiFi.mode(WIFI_STA);
+#endif
         portalActive = false;
         portalIdleSinceMs = 0;
       }
@@ -619,6 +697,7 @@ static void serviceManagement() {
 
 static void checkNetworkWatchdogs() {
   const uint32_t now = millis();
+#if !defined(USE_ETHERNET)
   if (wifiSsid.length() == 0) {
     wifiDownTracking = false;
     mqttDownTracking = false;
@@ -626,9 +705,11 @@ static void checkNetworkWatchdogs() {
     mqttDownSinceMs = 0;
     return;
   }
-  const bool wifiConnected = WiFi.status() == WL_CONNECTED;
+#endif
+  // wifiDownTracking / wifiDownSinceMs track the active uplink (Wi-Fi or Ethernet).
+  const bool uplinkUp = uplinkConnected();
   const bool mqttConfigured = mqttHost.length() > 0;
-  if (wifiConnected) {
+  if (uplinkUp) {
     wifiDownTracking = false;
     mqttDownTracking = mqttConfigured && !mqtt.connected();
     if (mqttDownTracking && mqttDownSinceMs == 0) mqttDownSinceMs = now;
@@ -642,7 +723,7 @@ static void checkNetworkWatchdogs() {
   if (portalActive &&
       (adminPassword.length() < 12 || WiFi.softAPgetStationNum() > 0)) return;
   if (wifiDownTracking && timeoutElapsed(now, wifiDownSinceMs, (uint32_t)wifiRebootMinutes * 60000UL)) {
-    Serial.println(F("Wi-Fi unavailable past reboot timeout; restarting"));
+    Serial.println(F(UPLINK_LABEL " unavailable past reboot timeout; restarting"));
     delay(50);
     ESP.restart();
   }
@@ -656,7 +737,7 @@ static void checkNetworkWatchdogs() {
 static void publishReading(const P1Packet &packet);
 
 static void serviceNetwork() {
-  if (WiFi.status() != WL_CONNECTED || mqttHost.length() == 0) return;  // Wi-Fi reconnects by itself
+  if (!uplinkConnected() || mqttHost.length() == 0) return;  // the uplink reconnects by itself
   if (!mqtt.connected()) {
     if (millis() - lastMqttAttemptMs < 5000 && lastMqttAttemptMs != 0) return;
     lastMqttAttemptMs = millis();
@@ -677,7 +758,7 @@ static void serviceNetwork() {
     } else {
       Serial.print(F("failed, state "));
       Serial.println(mqtt.state());
-      logWifiDiagnostics();
+      logNetworkDiagnostics();
       return;
     }
   }
@@ -848,10 +929,20 @@ void setup() {
     Serial.println("LR22 not answering; listening anyway with its current settings");
   }
 
+#if defined(USE_ETHERNET)
+  // Wired uplink on the WT32-ETH01 LAN8720 PHY. The Wi-Fi radio stays off (ESP32 default)
+  // until the setup access point is needed; the hostname is applied in the ETH_START event.
+  WiFi.onEvent(onNetworkEvent);  // the Arduino event bus delivers ARDUINO_EVENT_ETH_* here too
+  if (!ETH.begin(ETH_PHY_LAN8720, ETH_WT32_PHY_ADDR, ETH_WT32_PHY_MDC, ETH_WT32_PHY_MDIO,
+                 ETH_WT32_PHY_POWER, ETH_CLOCK_GPIO0_IN)) {
+    Serial.println(F("Ethernet PHY init failed; check WT32-ETH01 wiring"));
+  }
+#else
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(otaHostname.c_str());
   WiFi.setAutoReconnect(true);
   if (wifiSsid.length() > 0) WiFi.begin(wifiSsid.c_str(), wifiPassword.c_str());
+#endif
 
   mqtt.setServer(mqttHost.c_str(), mqttPort);
   // Bound TCP connection setup separately from PubSubClient's CONNACK read timeout.
@@ -869,20 +960,25 @@ void setup() {
     Serial.println(F("Arduino OTA disabled until a password is set in management UI"));
   }
   startManagement();
+#if defined(USE_ETHERNET)
+  // No Wi-Fi SSID to configure on a wired build; open the setup AP only until onboarded.
+  if (adminPassword.length() < 12) startCaptivePortal();
+#else
   if (adminPassword.length() < 12 || wifiSsid.length() == 0) startCaptivePortal();
+#endif
 }
 
 void loop() {
   static bool wasConnected = false;
-  const bool connected = WiFi.status() == WL_CONNECTED;
+  const bool connected = uplinkConnected();
   if (connected != wasConnected) {
     wasConnected = connected;
     if (connected) {
-      Serial.print(F("WiFi connected, IP "));
-      Serial.println(WiFi.localIP());
-      logWifiDiagnostics();
+      Serial.print(F(UPLINK_LABEL " connected, IP "));
+      Serial.println(uplinkIP());
+      logNetworkDiagnostics();
     } else {
-      Serial.println(F("WiFi disconnected"));
+      Serial.println(F(UPLINK_LABEL " disconnected"));
       if (mqtt.connected()) publishSensorState("wifi", "offline");
     }
   }
@@ -894,7 +990,7 @@ void loop() {
   }
   if (connected && millis() - lastWifiDiagMs >= 30000) {
     lastWifiDiagMs = millis();
-    logWifiDiagnostics();
+    logNetworkDiagnostics();
   }
 
   if (otaStarted) ArduinoOTA.handle();
